@@ -1,0 +1,15 @@
+{
+  "name": "mal-ledger-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "In-memory, append-only account ledger core that replays a six-day event stream.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "replay": "node --no-warnings src/print.ts",
+    "test": "node --no-warnings --test \"test/*.test.ts\"",
+    "test:core": "node --no-warnings --test test/money.test.ts test/ledger.test.ts test/replay.test.ts"
+  }
+}
