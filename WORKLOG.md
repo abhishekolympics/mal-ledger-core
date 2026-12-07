@@ -13,3 +13,14 @@ Times are IST (UTC+5:30), 7 Dec 2026.
   - Exact half-up rounding using BigInt.
   - A near-equal instalment split.
   - 6 tests pass.
+- **16:05** Step 2 started: the ledger core. It keeps four append-only lists (entries, holds, outcomes, warnings). Balances and authorization states are always computed from them and never stored.
+- **16:10** Ledger core done:
+  - **Authorizations:** approved only if available balance stays at zero or above after the hold.
+  - **Settlement:** one settlement closes an auth and releases the unused part of the hold.
+  - **Unknown auth:** a settlement against an unknown auth is rejected, with the rejection recorded.
+  - **Reversals:** post the opposite amount on the reversal's own value day.
+  - **Instalments:** split near-equally.
+  - **Rejected input:** duplicate ids, wrong currency and unknown accounts are rejected.
+  - **Late events:** an event booked on a day that has already closed is posted with a LATE_ARRIVAL warning.
+  - 19 tests pass.
+  - **Stream check, no fees yet:** Auth-A approved (50.00 left), E6 rejected, Auth-B declined (available would be -245.00), E10 = 3.333 + 3.333 + 3.334.
