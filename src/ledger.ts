@@ -6,7 +6,8 @@
 // Nothing is ever updated or deleted. Balances and authorization states are
 // always computed from these lists, never stored.
 
-import { parseAmount, formatAmount, splitEvenly, type Currency, type Minor } from './money.ts';
+import { parseAmount, formatAmount, splitEvenly, divideRoundHalfUp, type Currency, type Minor } from './money.ts';
+import { WINDOW_FIRST_DAY, OVERDRAFT_FEE, DAILY_INTEREST } from './rules.ts';
 import type { AccountSpec, Day, LedgerEvent, AuthorizationEvent, SettlementEvent, ReversalEvent, CreditEvent, DebitEvent } from './events.ts';
 
 export type EntryKind = 'CREDIT' | 'DEBIT' | 'SETTLEMENT' | 'REVERSAL' | 'OVERDRAFT_FEE' | 'INTEREST';
@@ -27,6 +28,8 @@ export type Entry = Readonly<{
   reverses?: string;
   /** For an overdraft fee: the day whose negative closing balance it charges. */
   forDay?: Day;
+  /** For an overdraft fee: that day's closing balance when the fee was assessed. */
+  basis?: Minor;
 }>;
 
 export type HoldEntry = Readonly<{
@@ -68,6 +71,11 @@ export type AuthState = Readonly<{
   activeHold: Minor;
   detail: string;
 }>;
+
+export type FeeAssessment = Readonly<{ account: string; forDay: Day; cycle: Day; closingBefore: Minor; fee: Minor; entryId: string }>;
+
+export type InterestAccrual = Readonly<{ day: Day; closing: Minor; accrual: Minor }>;
+export type InterestResult = Readonly<{ account: string; accruals: readonly InterestAccrual[]; total: Minor; entryId?: string }>;
 
 type AccountInfo = { currency: Currency; opening: Minor };
 
@@ -280,6 +288,73 @@ export class Ledger {
     }
     const net = targets.reduce((s, t) => s - t.amount, 0);
     return this.#outcome(ev, cycle, 'POSTED', `reverses ${ev.reverses}: ${net >= 0 ? '+' : ''}${this.fmt(ev.account, net)}, value Day ${ev.valueDay}`);
+  }
+
+  // -------------------------------------------------------- end-of-day steps
+
+  /** Overdraft fees already booked, as assessments. */
+  feeAssessments(): FeeAssessment[] {
+    return this.#entries
+      .filter((e) => e.kind === 'OVERDRAFT_FEE')
+      .map((e) => Object.freeze({ account: e.account, forDay: e.forDay!, cycle: e.cycle, closingBefore: e.basis!, fee: -e.amount, entryId: e.entryId }));
+  }
+
+  /**
+   * End of day `cycle`: overdraft fees.
+   * Looks back over every day of the window up to `cycle`, because a back-valued
+   * entry (E7) can turn an earlier day negative after that day has closed.
+   * Days are checked in order, so a fee booked for Day 2 counts in Day 3's balance.
+   * At most one fee per account per day, ever: a day that already has a fee is skipped.
+   * A fee is never refunded here, even if a later entry makes the day positive again.
+   */
+  assessOverdraftFees(cycle: Day): FeeAssessment[] {
+    const assessed: FeeAssessment[] = [];
+    for (const account of this.#accounts.keys()) {
+      const ccy = this.currencyOf(account);
+      for (let day = WINDOW_FIRST_DAY; day <= cycle; day++) {
+        if (this.#entries.some((e) => e.kind === 'OVERDRAFT_FEE' && e.account === account && e.forDay === day)) continue;
+        const closing = this.balance(account, day);
+        if (closing >= 0) continue;
+        const feeText = OVERDRAFT_FEE[ccy];
+        if (!feeText) {
+          const already = this.#warnings.some((w) => w.code === 'FEE_NOT_CONFIGURED' && w.eventId === `EOD:${account}:D${day}`);
+          if (!already) this.#warn(`EOD:${account}:D${day}`, cycle, 'FEE_NOT_CONFIGURED', `${account} closed Day ${day} at ${this.fmt(account, closing)} but no ${ccy} overdraft fee is defined`);
+          continue;
+        }
+        const fee = parseAmount(feeText, ccy);
+        const entryId = `FEE:${account}:D${day}`;
+        this.#post({ entryId, eventId: `EOD-D${cycle}`, account, kind: 'OVERDRAFT_FEE', amount: -fee, valueDay: day, cycle, forDay: day, basis: closing });
+        assessed.push(Object.freeze({ account, forDay: day, cycle, closingBefore: closing, fee, entryId }));
+      }
+    }
+    return assessed;
+  }
+
+  /**
+   * End of the window: interest.
+   * Each day's accrual = that day's closing balance (as the ledger stands now, with every
+   * back-valued entry in place) x 0.04%, rounded to the currency's precision, positive days only.
+   * The capitalized credit is the sum of those rounded accruals, so they always match exactly.
+   */
+  capitalizeInterest(lastDay: Day): InterestResult[] {
+    if (this.#entries.some((e) => e.kind === 'INTEREST')) throw new Error('Interest has already been capitalized for this window');
+    const results: InterestResult[] = [];
+    for (const account of this.#accounts.keys()) {
+      const accruals: InterestAccrual[] = [];
+      for (let day = WINDOW_FIRST_DAY; day <= lastDay; day++) {
+        const closing = this.balance(account, day);
+        const accrual = closing > 0 ? divideRoundHalfUp(closing * DAILY_INTEREST.numerator, DAILY_INTEREST.denominator) : 0;
+        accruals.push(Object.freeze({ day, closing, accrual }));
+      }
+      const total = accruals.reduce((s, a) => s + a.accrual, 0);
+      let entryId: string | undefined;
+      if (total > 0) {
+        entryId = `INT:${account}`;
+        this.#post({ entryId, eventId: `EOD-D${lastDay}`, account, kind: 'INTEREST', amount: total, valueDay: lastDay, cycle: lastDay });
+      }
+      results.push(Object.freeze({ account, accruals: Object.freeze(accruals), total, entryId }));
+    }
+    return results;
   }
 
   // ---------------------------------------------------------------- helpers

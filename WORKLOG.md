@@ -24,3 +24,11 @@ Times are IST (UTC+5:30), 7 Dec 2026.
   - **Late events:** an event booked on a day that has already closed is posted with a LATE_ARRIVAL warning.
   - 19 tests pass.
   - **Stream check, no fees yet:** Auth-A approved (50.00 left), E6 rejected, Auth-B declined (available would be -245.00), E10 = 3.333 + 3.333 + 3.334.
+- **16:13** End of day done:
+  - **Fees:** at each end of day, look back over every day so far. Any day now closing negative and not yet charged gets a fee, value-dated to that day. At most one fee per account per day, and never refunded.
+  - **Result:** the end of Day 5 charges three fees (Days 2, 4 and 5), not the one the brief expects. Day 3 stays positive at +30.00 (+5.00 after the Day 2 fee).
+  - **Interest:** computed once, at the end of the window, from the final value-dated balances. Rounded per day; the capitalized amount is the sum of the rounded daily amounts, so no remainder is left over.
+  - **Finals:** ACC-001 = 390.93; ACC-002 = 10.008.
+  - **Printout:** `npm run replay` prints every day.
+  - **Tests:** 34 pass.
+  - **One test fails on purpose:** `test/known-gap.test.ts`. The fees that E7 caused stay charged after E9 reverses it, while interest is recomputed. This is left visible, not fixed.
