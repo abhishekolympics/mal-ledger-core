@@ -32,3 +32,6 @@ Times are IST (UTC+5:30), 7 Dec 2026.
   - **Printout:** `npm run replay` prints every day.
   - **Tests:** 34 pass.
   - **One test fails on purpose:** `test/known-gap.test.ts`. The fees that E7 caused stay charged after E9 reverses it, while interest is recomputed. This is left visible, not fixed.
+- **16:26** Documents written: README, NUMBERS, AMBIGUITIES (24 items) and REJECTED.
+  - **Checked by running them, not by hand:** the "what if it were half" figures in NUMBERS.md. A half fee gives 428.48, and a half interest rate gives 0.47, not 0.465. Two of my hand figures were wrong and are fixed.
+  - **Interest rounding check:** the exact unrounded interest is 0.918, which rounds to 0.92. The sum of the rounded daily amounts is 0.93. Used in REJECTED.md, criterion 8.
