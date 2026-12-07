@@ -35,3 +35,9 @@ Times are IST (UTC+5:30), 7 Dec 2026.
 - **16:26** Documents written: README, NUMBERS, AMBIGUITIES (24 items) and REJECTED.
   - **Checked by running them, not by hand:** the "what if it were half" figures in NUMBERS.md. A half fee gives 428.48, and a half interest rate gives 0.47, not 0.465. Two of my hand figures were wrong and are fixed.
   - **Interest rounding check:** the exact unrounded interest is 0.918, which rounds to 0.92. The sum of the rounded daily amounts is 0.93. Used in REJECTED.md, criterion 8.
+- **16:32** Architecture and trade-offs document written (4-page PDF, uploaded separately, not in this repo).
+  - **Scale:** what breaks first is the authorization path. `balance()` scans every entry in the bank.
+  - **Cheapest fix:** a rebuildable per-account, per-value-day index plus a dirty-from marker.
+  - **Control:** a back-valuation gate with maker-checker.
+  - **Authorizations:** six ways one can end without a matching settlement.
+  - **Cuts:** every simplification, with the production risk it defers.
